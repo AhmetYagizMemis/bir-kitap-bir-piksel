@@ -12,6 +12,8 @@ dotenv.config({ path: path.join(REPO_ROOT, '.env') });
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  DATABASE_URL: z.string().default(''),
+  PG_POOL_MAX: z.coerce.number().int().min(1).max(20).default(5),
   DATABASE_PATH: z
     .string()
     .min(1)
@@ -45,6 +47,8 @@ export function loadEnv(overrides?: Partial<Record<keyof AppEnv, string>>): Read
   const parsed = EnvSchema.parse({
     NODE_ENV: overrides?.NODE_ENV ?? process.env.NODE_ENV,
     PORT: overrides?.PORT ?? process.env.PORT,
+    DATABASE_URL: overrides?.DATABASE_URL ?? process.env.DATABASE_URL,
+    PG_POOL_MAX: overrides?.PG_POOL_MAX ?? process.env.PG_POOL_MAX,
     DATABASE_PATH: overrides?.DATABASE_PATH ?? process.env.DATABASE_PATH,
     CANVAS_COLUMNS: overrides?.CANVAS_COLUMNS ?? process.env.CANVAS_COLUMNS,
     CANVAS_ROWS: overrides?.CANVAS_ROWS ?? process.env.CANVAS_ROWS,

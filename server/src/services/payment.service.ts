@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
-import type { DatabaseSync } from 'node:sqlite';
 import type { AppEnv } from '../config/env.ts';
-import { withTransaction } from '../database/db.ts';
+import type { AppRepository } from '../database/repositories/repository.interface.ts';
 import type { PackageSize } from '../schemas/payment.schema.ts';
 import { AppError } from '../utils/errors.ts';
 import { MESSAGES } from '../utils/messages.ts';
@@ -11,10 +10,8 @@ import {
   isShopierPaymentSuccessful,
   isShopierTestNotification,
   normalizeShopierCurrency,
-  pricesMatchInMinorUnits,
   verifyShopierOsbSignature,
 } from '../utils/shopier.ts';
-import type { TokenService } from './token.service.ts';
 
 export interface TokenPackageDefinition {
   readonly id: PackageSize;
@@ -94,13 +91,11 @@ function isValidHttpsUrl(urlStr: string): boolean {
 }
 
 export class PaymentService {
-  private readonly db: DatabaseSync;
-  private readonly tokenService: TokenService;
+  private readonly repo: AppRepository;
   private readonly env: Readonly<AppEnv>;
 
-  constructor(db: DatabaseSync, tokenService: TokenService, env: Readonly<AppEnv>) {
-    this.db = db;
-    this.tokenService = tokenService;
+  constructor(repo: AppRepository, env: Readonly<AppEnv>) {
+    this.repo = repo;
     this.env = env;
   }
 
@@ -110,29 +105,6 @@ export class PaymentService {
       return null;
     }
     return raw.trim();
-  }
-
-  private writeAuditLog(params: {
-    eventType: string;
-    orderRef?: string | null;
-    shopierOrderId?: string | null;
-    userId?: number | null;
-    status: string;
-    details: Record<string, unknown>;
-  }): void {
-    this.db
-      .prepare(
-        `INSERT INTO payment_audit_logs (event_type, order_ref, shopier_order_id, user_id, status, details)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        params.eventType,
-        params.orderRef ?? null,
-        params.shopierOrderId ?? null,
-        params.userId ?? null,
-        params.status,
-        JSON.stringify(params.details)
-      );
   }
 
   public getPackages(): PublicTokenPackage[] {
@@ -147,7 +119,10 @@ export class PaymentService {
     });
   }
 
-  public createOrder(userId: number, packageSize: PackageSize): CreateOrderResult {
+  public async createOrder(
+    userId: number,
+    packageSize: PackageSize
+  ): Promise<CreateOrderResult> {
     const pkg = TOKEN_PACKAGES[packageSize];
     if (!pkg) {
       throw new AppError(400, 'PAYMENT_INVALID_PACKAGE', MESSAGES.PAYMENT_INVALID_PACKAGE);
@@ -163,31 +138,10 @@ export class PaymentService {
     }
 
     const orderRef = `BKBP-${crypto.randomBytes(8).toString('hex').toUpperCase()}`;
-
-    const order = withTransaction(this.db, () => {
-      const insertRes = this.db
-        .prepare(
-          `INSERT INTO payments (user_id, order_ref, package_size, amount, status)
-           VALUES (?, ?, ?, 0, 'pending')`
-        )
-        .run(userId, orderRef, pkg.tokens);
-
-      const orderId = Number(insertRes.lastInsertRowid);
-
-      this.writeAuditLog({
-        eventType: 'order_created',
-        orderRef,
-        userId,
-        status: 'pending',
-        details: { package_size: pkg.tokens },
-      });
-
-      return this.db
-        .prepare(
-          `SELECT id, user_id, order_ref, shopier_order_id, package_size, amount, status, processed_at, created_at
-           FROM payments WHERE id = ?`
-        )
-        .get(orderId) as unknown as PaymentOrderRecord;
+    const order = await this.repo.createPendingOrder({
+      userId,
+      orderRef,
+      packageSize: pkg.tokens,
     });
 
     return {
@@ -198,26 +152,15 @@ export class PaymentService {
     };
   }
 
-  public getUserOrders(userId: number): PaymentOrderRecord[] {
-    return this.db
-      .prepare(
-        `SELECT id, user_id, order_ref, shopier_order_id, package_size, amount, status, processed_at, created_at
-         FROM payments
-         WHERE user_id = ?
-         ORDER BY id DESC`
-      )
-      .all(userId) as unknown as PaymentOrderRecord[];
+  public async getUserOrders(userId: number): Promise<PaymentOrderRecord[]> {
+    return this.repo.getUserOrders(userId);
   }
 
-  public getOrderByIdForUser(userId: number, orderId: number): PaymentOrderRecord {
-    const row = this.db
-      .prepare(
-        `SELECT id, user_id, order_ref, shopier_order_id, package_size, amount, status, processed_at, created_at
-         FROM payments
-         WHERE id = ?`
-      )
-      .get(orderId) as unknown as PaymentOrderRecord | undefined;
-
+  public async getOrderByIdForUser(
+    userId: number,
+    orderId: number
+  ): Promise<PaymentOrderRecord> {
+    const row = await this.repo.getOrderById(orderId);
     if (!row) {
       throw new AppError(404, 'PAYMENT_ORDER_NOT_FOUND', MESSAGES.PAYMENT_ORDER_NOT_FOUND);
     }
@@ -229,16 +172,15 @@ export class PaymentService {
     return row;
   }
 
-  public processShopierWebhook(params: {
+  public async processShopierWebhook(params: {
     resBase64?: string;
     hash?: string;
     isMockHeader?: boolean;
-  }): WebhookProcessResult {
+  }): Promise<WebhookProcessResult> {
     const { resBase64, hash, isMockHeader } = params;
 
-    // 1. Block mock/test headers in production immediately
     if (this.env.NODE_ENV === 'production' && isMockHeader) {
-      this.writeAuditLog({
+      await this.repo.writePaymentAuditLog({
         eventType: 'webhook_mock_blocked',
         status: 'rejected',
         details: { reason: 'mock_header_in_production' },
@@ -250,7 +192,6 @@ export class PaymentService {
       );
     }
 
-    // 2. Verify OSB credentials are configured
     if (!this.env.SHOPIER_OSB_USERNAME || !this.env.SHOPIER_OSB_KEY) {
       throw new AppError(
         503,
@@ -259,9 +200,8 @@ export class PaymentService {
       );
     }
 
-    // 3. Validate required POST parameters
     if (!resBase64 || !hash) {
-      this.writeAuditLog({
+      await this.repo.writePaymentAuditLog({
         eventType: 'webhook_missing_params',
         status: 'rejected',
         details: { has_res: Boolean(resBase64), has_hash: Boolean(hash) },
@@ -273,7 +213,6 @@ export class PaymentService {
       );
     }
 
-    // 4. Constant-time HMAC-SHA256 verification per official Shopier OSB protocol
     const signatureValid = verifyShopierOsbSignature(
       resBase64,
       hash,
@@ -282,7 +221,7 @@ export class PaymentService {
     );
 
     if (!signatureValid) {
-      this.writeAuditLog({
+      await this.repo.writePaymentAuditLog({
         eventType: 'webhook_invalid_signature',
         status: 'rejected',
         details: { reason: 'hmac_mismatch' },
@@ -294,10 +233,9 @@ export class PaymentService {
       );
     }
 
-    // 5. Decode and validate Base64 JSON payload
     const payload = decodeShopierOsbPayload(resBase64);
     if (!payload) {
-      this.writeAuditLog({
+      await this.repo.writePaymentAuditLog({
         eventType: 'webhook_invalid_payload',
         status: 'rejected',
         details: { reason: 'base64_or_json_parse_failed' },
@@ -309,9 +247,8 @@ export class PaymentService {
       );
     }
 
-    // 6. Block Shopier test/mock notifications in production
     if (this.env.NODE_ENV === 'production' && isShopierTestNotification(payload)) {
-      this.writeAuditLog({
+      await this.repo.writePaymentAuditLog({
         eventType: 'webhook_test_mode_blocked',
         shopierOrderId: payload.orderid,
         status: 'rejected',
@@ -326,7 +263,7 @@ export class PaymentService {
 
     const orderRef = extractOrderRef(payload.customernote);
     if (!orderRef) {
-      this.writeAuditLog({
+      await this.repo.writePaymentAuditLog({
         eventType: 'webhook_missing_order_ref',
         shopierOrderId: payload.orderid,
         status: 'rejected',
@@ -339,225 +276,26 @@ export class PaymentService {
       );
     }
 
-    // 7. Atomic transaction for idempotency check, user/order verification, payment update, and token credit
-    return withTransaction(this.db, () => {
-      // Idempotency check A: same shopier_order_id already processed
-      const existingByShopierId = this.db
-        .prepare(
-          'SELECT id, user_id, order_ref, shopier_order_id, package_size, status FROM payments WHERE shopier_order_id = ?'
-        )
-        .get(payload.orderid) as
-        | {
-            id: number;
-            user_id: number;
-            order_ref: string;
-            shopier_order_id: string;
-            package_size: PackageSize;
-            status: string;
-          }
-        | undefined;
+    const expectedCurrency = normalizeShopierCurrency(this.env.SHOPIER_CURRENCY) ?? '0';
 
-      if (existingByShopierId) {
-        this.writeAuditLog({
-          eventType: 'webhook_idempotent_duplicate',
-          orderRef: existingByShopierId.order_ref,
-          shopierOrderId: payload.orderid,
-          userId: existingByShopierId.user_id,
-          status: 'ignored_duplicate',
-          details: { existing_status: existingByShopierId.status },
-        });
+    return this.repo.processShopierWebhookAtomic({
+      orderRef,
+      shopierOrderId: payload.orderid,
+      buyerEmail: payload.email,
+      paidPrice: payload.price,
+      currency: payload.currency,
+      payloadStatus: payload.status,
+      isPaymentSuccess: isShopierPaymentSuccessful(payload),
+      isTest: isShopierTestNotification(payload),
+      expectedCurrency,
+      resolvePackage: (packageSize) => {
+        const pkg = TOKEN_PACKAGES[packageSize];
+        if (!pkg) return null;
         return {
-          status: 'idempotent_duplicate',
-          order_ref: existingByShopierId.order_ref,
-          shopier_order_id: payload.orderid,
-          tokens_credited: 0,
+          tokens: pkg.tokens,
+          expectedPrice: this.env[pkg.envPriceKey],
         };
-      }
-
-      // Lookup pending order by order_ref
-      const payment = this.db
-        .prepare(
-          'SELECT id, user_id, order_ref, shopier_order_id, package_size, amount, status FROM payments WHERE order_ref = ?'
-        )
-        .get(orderRef) as
-        | {
-            id: number;
-            user_id: number;
-            order_ref: string;
-            shopier_order_id: string | null;
-            package_size: PackageSize;
-            amount: number;
-            status: string;
-          }
-        | undefined;
-
-      if (!payment) {
-        this.writeAuditLog({
-          eventType: 'webhook_order_not_found',
-          orderRef,
-          shopierOrderId: payload.orderid,
-          status: 'rejected',
-          details: { reason: 'unknown_order_ref' },
-        });
-        throw new AppError(404, 'PAYMENT_ORDER_NOT_FOUND', MESSAGES.PAYMENT_ORDER_NOT_FOUND);
-      }
-
-      // Idempotency check B: same order_ref already paid under a DIFFERENT shopier_order_id
-      if (payment.status === 'paid') {
-        this.writeAuditLog({
-          eventType: 'webhook_order_ref_conflict',
-          orderRef,
-          shopierOrderId: payload.orderid,
-          userId: payment.user_id,
-          status: 'rejected',
-          details: { existing_shopier_order_id: payment.shopier_order_id },
-        });
-        throw new AppError(409, 'PAYMENT_ALREADY_PROCESSED', MESSAGES.PAYMENT_ALREADY_PROCESSED);
-      }
-
-      // Verify owning user exists and matches buyer email (when email is supplied by Shopier)
-      const user = this.db
-        .prepare('SELECT id, email FROM users WHERE id = ?')
-        .get(payment.user_id) as { id: number; email: string } | undefined;
-
-      if (!user || (payload.email && payload.email !== user.email.toLowerCase())) {
-        this.writeAuditLog({
-          eventType: 'webhook_user_mismatch',
-          orderRef,
-          shopierOrderId: payload.orderid,
-          userId: payment.user_id,
-          status: 'rejected',
-          details: { reason: 'buyer_email_mismatch_or_missing_user' },
-        });
-        throw new AppError(
-          403,
-          'PAYMENT_WEBHOOK_USER_MISMATCH',
-          MESSAGES.PAYMENT_WEBHOOK_USER_MISMATCH
-        );
-      }
-
-      // Check payment success status (explicit failed status or non-positive/missing price)
-      if (payload.status !== undefined && !isShopierPaymentSuccessful(payload)) {
-        this.db
-          .prepare(
-            `UPDATE payments
-             SET status = 'failed', amount = ?, processed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-             WHERE id = ? AND status = 'pending'`
-          )
-          .run(payload.price ?? 0, payment.id);
-
-        this.writeAuditLog({
-          eventType: 'webhook_payment_failed',
-          orderRef,
-          shopierOrderId: payload.orderid,
-          userId: payment.user_id,
-          status: 'failed',
-          details: { payload_status: payload.status ?? null, price: payload.price },
-        });
-
-        return {
-          status: 'failed_payment',
-          order_ref: orderRef,
-          shopier_order_id: payload.orderid,
-          tokens_credited: 0,
-        };
-      }
-
-      // Authoritative token package lookup from server DB (never trust payload token amount)
-      const pkg = TOKEN_PACKAGES[payment.package_size];
-      if (!pkg) {
-        throw new AppError(500, 'PAYMENT_INVALID_PACKAGE', MESSAGES.INTERNAL_ERROR);
-      }
-
-      // Verify server-configured expected price for this package
-      const expectedPrice = this.env[pkg.envPriceKey];
-      if (!Number.isFinite(expectedPrice) || expectedPrice <= 0) {
-        this.writeAuditLog({
-          eventType: 'webhook_price_not_configured',
-          orderRef,
-          shopierOrderId: payload.orderid,
-          userId: payment.user_id,
-          status: 'rejected',
-          details: { package_size: payment.package_size },
-        });
-        throw new AppError(
-          503,
-          'PAYMENT_PRICE_NOT_CONFIGURED',
-          MESSAGES.PAYMENT_PRICE_NOT_CONFIGURED
-        );
-      }
-
-      // Verify paid price is present and matches expected package price exactly (minor units)
-      if (payload.price === null || !pricesMatchInMinorUnits(payload.price, expectedPrice)) {
-        this.writeAuditLog({
-          eventType: 'webhook_price_mismatch',
-          orderRef,
-          shopierOrderId: payload.orderid,
-          userId: payment.user_id,
-          status: 'rejected',
-          details: { received_price: payload.price, expected_price: expectedPrice },
-        });
-        throw new AppError(400, 'PAYMENT_PRICE_MISMATCH', MESSAGES.PAYMENT_PRICE_MISMATCH);
-      }
-
-      // Verify currency matches server-configured Shopier OSB currency (default 0 = TL/TRY)
-      const expectedCurrency = normalizeShopierCurrency(this.env.SHOPIER_CURRENCY) ?? '0';
-      const receivedCurrency = normalizeShopierCurrency(payload.currency);
-      if (!receivedCurrency || receivedCurrency !== expectedCurrency) {
-        this.writeAuditLog({
-          eventType: 'webhook_currency_mismatch',
-          orderRef,
-          shopierOrderId: payload.orderid,
-          userId: payment.user_id,
-          status: 'rejected',
-          details: { received_currency: payload.currency ?? null, expected_currency: expectedCurrency },
-        });
-        throw new AppError(
-          400,
-          'PAYMENT_CURRENCY_MISMATCH',
-          MESSAGES.PAYMENT_CURRENCY_MISMATCH
-        );
-      }
-
-      // Update payment record to paid
-      this.db
-        .prepare(
-          `UPDATE payments
-           SET shopier_order_id = ?, amount = ?, status = 'paid',
-               processed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-           WHERE id = ? AND status = 'pending'`
-        )
-        .run(payload.orderid, payload.price, payment.id);
-
-      // Atomically credit tokens and append immutable purchase ledger row
-      const newBalance = this.tokenService.applyMutationInTx({
-        userId: payment.user_id,
-        amount: pkg.tokens,
-        transactionType: 'purchase',
-        referenceId: `payment:${orderRef}:${payload.orderid}`,
-        description: `Shopier token yükleme (+${pkg.tokens} Token) — Sipariş: ${payload.orderid}`,
-      });
-
-      this.writeAuditLog({
-        eventType: 'webhook_payment_paid',
-        orderRef,
-        shopierOrderId: payload.orderid,
-        userId: payment.user_id,
-        status: 'paid',
-        details: {
-          tokens_credited: pkg.tokens,
-          amount: payload.price,
-          new_balance: newBalance,
-          istest: isShopierTestNotification(payload),
-        },
-      });
-
-      return {
-        status: 'processed',
-        order_ref: orderRef,
-        shopier_order_id: payload.orderid,
-        tokens_credited: pkg.tokens,
-      };
+      },
     });
   }
 }

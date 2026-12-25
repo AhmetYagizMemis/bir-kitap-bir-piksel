@@ -8,7 +8,8 @@ import type { AddressInfo } from 'node:net';
 import type { DatabaseSync } from 'node:sqlite';
 import { createApp } from '../src/app.ts';
 import { loadEnv } from '../src/config/env.ts';
-import { openDatabase, withTransaction } from '../src/database/db.ts';
+import { openDatabase } from '../src/database/db.ts';
+import { SqliteRepository } from '../src/database/repositories/sqlite.repository.ts';
 import { TokenService } from '../src/services/token.service.ts';
 
 describe('Stage 3 — Canvas Grid, Overwrite Algorithm & Token Economy', () => {
@@ -30,7 +31,7 @@ describe('Stage 3 — Canvas Grid, Overwrite Algorithm & Token Economy', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-bp-stage3-'));
     const dbPath = path.join(tmpDir, 'test.sqlite');
     db = openDatabase(dbPath);
-    tokenService = new TokenService(db);
+    tokenService = new TokenService(new SqliteRepository(db));
 
     const env = loadEnv({
       NODE_ENV: 'test',
@@ -69,14 +70,12 @@ describe('Stage 3 — Canvas Grid, Overwrite Algorithm & Token Economy', () => {
     richUserId = regRich.id;
 
     // Top up richUser via authoritative ledger transaction (+50 purchase) for large 3x3 & multi-overwrite tests
-    withTransaction(db, () => {
-      tokenService.applyMutationInTx({
-        userId: richUserId,
-        amount: 50,
-        transactionType: 'purchase',
-        referenceId: 'test-seed-purchase-1',
-        description: 'Test amaçlı token paketi (+50 Token)',
-      });
+    await tokenService.applyMutation({
+      userId: richUserId,
+      amount: 50,
+      transactionType: 'purchase',
+      referenceId: 'test-seed-purchase-1',
+      description: 'Test amaçlı token paketi (+50 Token)',
     });
   });
 

@@ -12,33 +12,33 @@ export class TokenController {
     this.tokenService = tokenService;
   }
 
-  public getBalance = (
+  public getBalance = async (
     req: AuthenticatedRequest,
     res: Response,
     next: NextFunction
-  ): void => {
+  ): Promise<void> => {
     try {
       if (!req.user) {
         throw new AppError(401, 'AUTH_UNAUTHORIZED', MESSAGES.AUTH_UNAUTHORIZED);
       }
-      const result = this.tokenService.getBalance(req.user.id);
+      const result = await this.tokenService.getBalance(req.user.id);
       res.status(200).json(result);
     } catch (err) {
       next(err);
     }
   };
 
-  public getLedger = (
+  public getLedger = async (
     req: AuthenticatedRequest,
     res: Response,
     next: NextFunction
-  ): void => {
+  ): Promise<void> => {
     try {
       if (!req.user) {
         throw new AppError(401, 'AUTH_UNAUTHORIZED', MESSAGES.AUTH_UNAUTHORIZED);
       }
       const query = PaginationQuerySchema.parse(req.query);
-      const result = this.tokenService.getLedger(req.user.id, query.page, query.limit);
+      const result = await this.tokenService.getLedger(req.user.id, query.page, query.limit);
       res.status(200).json(result);
     } catch (err) {
       next(err);

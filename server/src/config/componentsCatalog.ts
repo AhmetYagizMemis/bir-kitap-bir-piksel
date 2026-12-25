@@ -1,5 +1,5 @@
-import fs from 'node:fs';
 import path from 'node:path';
+import rawComponentsCatalog from '../../../components.json' with { type: 'json' };
 import { REPO_ROOT } from './env.ts';
 import {
   ComponentCatalogSchema,
@@ -23,9 +23,7 @@ function deepFreeze<T>(value: T): Readonly<T> {
 export const COMPONENTS_JSON_PATH = path.join(REPO_ROOT, 'components.json');
 
 function loadFrozenCatalog(): Readonly<ComponentCatalog> {
-  const rawContent = fs.readFileSync(COMPONENTS_JSON_PATH, 'utf-8');
-  const parsedJson: unknown = JSON.parse(rawContent);
-  const validated = ComponentCatalogSchema.parse(parsedJson);
+  const validated = ComponentCatalogSchema.parse(rawComponentsCatalog);
   return deepFreeze(validated);
 }
 

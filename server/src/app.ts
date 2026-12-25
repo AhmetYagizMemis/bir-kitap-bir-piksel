@@ -1,11 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import type { Pool } from 'pg';
 import cors from 'cors';
 import express, { type Express, type RequestHandler } from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { REPO_ROOT, type AppEnv } from './config/env.ts';
+import { PgRepository } from './database/repositories/pg.repository.ts';
+import type { AppRepository } from './database/repositories/repository.interface.ts';
+import { SqliteRepository } from './database/repositories/sqlite.repository.ts';
 import { createAuthMiddleware } from './middleware/auth.middleware.ts';
 import { createCsrfOriginMiddleware } from './middleware/csrf.middleware.ts';
 import { errorHandler } from './middleware/error.middleware.ts';
@@ -28,7 +32,9 @@ import { AppError } from './utils/errors.ts';
 import { MESSAGES } from './utils/messages.ts';
 
 export interface CreateAppOptions {
-  db: DatabaseSync;
+  repo?: AppRepository;
+  pool?: Pool;
+  db?: DatabaseSync;
   env: Readonly<AppEnv>;
   decisionProvider?: DecisionProvider;
   disableRateLimit?: boolean;
@@ -55,7 +61,17 @@ function makeRateLimiter(windowMs: number, limit: number, disabled?: boolean): R
 }
 
 export function createApp(options: CreateAppOptions): Express {
-  const { db, env, disableRateLimit } = options;
+  const { env, disableRateLimit } = options;
+
+  const repo: AppRepository =
+    options.repo ??
+    (options.pool
+      ? new PgRepository(options.pool)
+      : options.db
+        ? new SqliteRepository(options.db)
+        : (() => {
+            throw new Error('createApp requires one of: pool (PostgreSQL), repo, or db (SQLite).');
+          })());
 
   if (!env.JWT_SECRET || env.JWT_SECRET.trim().length < 16) {
     throw new Error('JWT_SECRET environment variable must be at least 16 characters.');
@@ -63,7 +79,7 @@ export function createApp(options: CreateAppOptions): Express {
 
   const app = express();
 
-  if (env.NODE_ENV === 'production') {
+  if (env.NODE_ENV === 'production' || Boolean(process.env.VERCEL)) {
     app.set('trust proxy', 1);
   }
 
@@ -85,17 +101,17 @@ export function createApp(options: CreateAppOptions): Express {
   app.use('/api', globalLimiter);
   app.use('/api', createCsrfOriginMiddleware(env.CORS_ORIGIN));
 
-  const authService = new AuthService(db, env.JWT_SECRET, env.JWT_EXPIRES_IN);
+  const authService = new AuthService(repo, env.JWT_SECRET, env.JWT_EXPIRES_IN);
   const requireAuth = createAuthMiddleware(authService, env.JWT_SECRET);
 
-  const tokenService = new TokenService(db);
+  const tokenService = new TokenService(repo);
   const canvasService = new CanvasService(
-    db,
+    repo,
     tokenService,
     env.CANVAS_COLUMNS,
     env.CANVAS_ROWS
   );
-  const paymentService = new PaymentService(db, tokenService, env);
+  const paymentService = new PaymentService(repo, env);
 
   const decisionProvider =
     options.decisionProvider ??

@@ -17,79 +17,79 @@ export class CanvasController {
     this.canvasService = canvasService;
   }
 
-  public getCanvas = (_req: Request, res: Response, next: NextFunction): void => {
+  public getCanvas = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = this.canvasService.getCanvas();
+      const result = await this.canvasService.getCanvas();
       res.status(200).json(result);
     } catch (err) {
       next(err);
     }
   };
 
-  public place = (
+  public place = async (
     req: AuthenticatedRequest,
     res: Response,
     next: NextFunction
-  ): void => {
+  ): Promise<void> => {
     try {
       if (!req.user) {
         throw new AppError(401, 'AUTH_UNAUTHORIZED', MESSAGES.AUTH_UNAUTHORIZED);
       }
       const input = CanvasPlaceSchema.parse(req.body);
-      const result = this.canvasService.place(req.user.id, input);
+      const result = await this.canvasService.place(req.user.id, input);
       res.status(201).json(result);
     } catch (err) {
       next(err);
     }
   };
 
-  public previewOverwrite = (
+  public previewOverwrite = async (
     req: AuthenticatedRequest,
     res: Response,
     next: NextFunction
-  ): void => {
+  ): Promise<void> => {
     try {
       if (!req.user) {
         throw new AppError(401, 'AUTH_UNAUTHORIZED', MESSAGES.AUTH_UNAUTHORIZED);
       }
       const input = CanvasOverwritePreviewSchema.parse(req.body);
-      const result = this.canvasService.previewOverwrite(req.user.id, input);
+      const result = await this.canvasService.previewOverwrite(req.user.id, input);
       res.status(200).json(result);
     } catch (err) {
       next(err);
     }
   };
 
-  public overwrite = (
+  public overwrite = async (
     req: AuthenticatedRequest,
     res: Response,
     next: NextFunction
-  ): void => {
+  ): Promise<void> => {
     try {
       if (!req.user) {
         throw new AppError(401, 'AUTH_UNAUTHORIZED', MESSAGES.AUTH_UNAUTHORIZED);
       }
       const input = CanvasOverwriteSchema.parse(req.body);
-      const result = this.canvasService.overwrite(req.user.id, input);
+      const result = await this.canvasService.overwrite(req.user.id, input);
       res.status(200).json(result);
     } catch (err) {
       next(err);
     }
   };
 
-  public getHistory = (req: Request, res: Response, next: NextFunction): void => {
+  public getHistory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const query = PaginationQuerySchema.parse(req.query);
-      const result = this.canvasService.getHistory(query.page, query.limit);
+      const result = await this.canvasService.getHistory(query.page, query.limit);
       res.status(200).json(result);
     } catch (err) {
       next(err);
     }
   };
 
-  public getStats = (_req: Request, res: Response, next: NextFunction): void => {
+  public getStats = async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = this.canvasService.getStats();
+      const result = await this.canvasService.getStats();
       res.status(200).json(result);
     } catch (err) {
       next(err);

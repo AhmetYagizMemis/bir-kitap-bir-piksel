@@ -10,11 +10,11 @@ export interface AuthenticatedRequest extends Request {
 }
 
 export function createAuthMiddleware(authService: AuthService, jwtSecret: string) {
-  return function requireAuth(
+  return async function requireAuth(
     req: AuthenticatedRequest,
     _res: Response,
     next: NextFunction
-  ): void {
+  ): Promise<void> {
     let token: string | undefined;
 
     const authHeader = req.headers.authorization;
@@ -32,7 +32,7 @@ export function createAuthMiddleware(authService: AuthService, jwtSecret: string
 
     try {
       const payload = verifyAuthToken(token, jwtSecret);
-      const user = authService.getUserById(payload.sub);
+      const user = await authService.getUserById(payload.sub);
       if (!user) {
         next(new AppError(401, 'AUTH_INVALID_TOKEN', MESSAGES.AUTH_INVALID_TOKEN));
         return;
