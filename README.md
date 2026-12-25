@@ -6,29 +6,67 @@
 
 ---
 
-## 1. Projenin Amacı ve Temel İlkeler
-- Kullanıcılar kayıt olduklarında tek seferlik **10 ücretsiz token** alır ve 100x100 hücrelik ortak tuvale onaylı 24 eğitim materyalinden birini yerleştirebilir.
-- Gemini API yalnızca **deterministik bir Decision Model** (`temperature: 0`, katı JSON şeması) olarak çalışır; HTML/CSS/JS/SVG veya serbest kullanıcı metni üretmez, fiyat değiştirmez, token harcamaz.
-- Tüm bileşen boyutları, fiyatları ve izin verilen özellikleri kök dizindeki tekil kaynak `components.json` dosyasından okunur ve hem uygulama hem veritabanı katmanında değiştirilemez (frozen) tutulur.
+## 1. Projenin Amacı ve Özellikleri
+
+- **100x100 Etkileşimli Dayanışma Tuvali:** 10.000 hücrelik ortak tuval üzerinde 1x1, 2x2 ve 3x3 boyutlarındaki eğitim materyalleri gerçek kapladıkları alanla görüntülenir.
+- **24 Onaylı ve Dondurulmuş Bileşen Kataloğu:** Tüm bileşen boyutları, token maliyetleri ve renk/rozet seçenekleri kök dizindeki tekil kaynak `components.json` dosyasından okunur; hem uygulama hem veritabanı katmanında değiştirilemez (frozen) tutulur.
+- **Deterministik Niyet Eşleştirme (Sıfır Generative AI):** Kullanıcı doğal dille ne bağışlamak istediğini yazar; Gemini Decision Model yalnızca 24 onaylı bileşen arasından en uygun ID'yi seçer. HTML/CSS/JS/SVG veya serbest kullanıcı metni üretmez, fiyat belirlemez, token düşmez.
+- **Atomik Token Ekonomisi ve Overwrite:**
+  - Her yeni kullanıcı kayıt sırasında tek seferlik **10 ücretsiz token** alır (`signup_bonus`).
+  - Boş hücrelere bileşen yerleştirme (`POST /api/canvas/place`) ve dolu hücrelerin üzerine daha yüksek maliyetli bileşenle net fark ödeyerek yerleştirme (`POST /api/canvas/overwrite`) işlemleri kullanıcı onayı olmadan gerçekleşmez.
+  - Tüm token hareketleri silinemez ve güncellenemez (append-only) `token_ledger` tablosunda tutulur.
+- **Güvenli Oturum Yönetimi:** `scrypt` şifre hashleme, HS256 JWT + `HttpOnly` / `SameSite=Lax` (production'da `Secure`) cookie oturumu ve cookie tabanlı mutasyonlarda `Origin`/`Referer` CSRF koruması.
 - **Şeffaflık Notu:** Token paketleri köy okulu kütüphane kampanyasının görsel dayanışma birimlerini temsil eder; belirli bir ürünün tekil bir öğrenciye doğrudan teslimat garantisi vermez.
 
 ---
 
 ## 2. Kullanılan Teknolojiler
-- **Frontend:** React 19, TypeScript 5.7, Vite 6, Tailwind CSS 4, React Router 7
-- **Backend:** Node.js (v24+ yerleşik `node:sqlite`), Express 5, TypeScript, Zod, JWT (`jsonwebtoken`), Helmet, CORS, `express-rate-limit`
-- **Decision Model:** Resmi `@google/genai` SDK (`gemini-3.8-flash`, Interactions API, `temperature: 0`, katı JSON şeması)
-- **Ödeme:** Shopier ürün bağlantıları + Shopier OSB HMAC-SHA256 webhook doğrulaması
+
+- **Frontend:** React 19, TypeScript 5.9, Vite 6, Tailwind CSS 4, React Router 7
+- **Backend:** Node.js 24, Express 5, TypeScript, Zod, JWT (`jsonwebtoken`), Helmet, CORS, `express-rate-limit`
+- **Veritabanı (Production):** Supabase PostgreSQL (`pg.Pool`, Supavisor Transaction Pooler port `6543`, RLS aktif)
+- **Veritabanı (Yerel / Test Fallback):** Node.js yerleşik `node:sqlite` (`WAL` + `PRAGMA foreign_keys = ON`)
+- **Decision Model:** Resmi `@google/genai` SDK (`temperature: 0`, katı JSON şeması)
+- **Barındırma / Yayın:** Vercel (Statik SPA + Node.js 24 Serverless Functions, tek domain mimarisi)
+- **Ödeme Altyapısı:** Shopier ürün bağlantıları + Shopier OSB HMAC-SHA256 webhook doğrulaması (gerçek hesap tanımlanana kadar güvenli kapalı mod)
 - **Test:** Node Test Runner (`node --test`), Vitest + Testing Library, Playwright (Chromium Masaüstü + Mobil)
 
 ---
 
-## 3. Mimari ve Klasör Yapısı
+## 3. Sistem Mimarisi
+
+```text
+Tarayıcı (React 19 + Vite SPA)
+        │  Same-origin relative /api/* (credentials: include)
+        ▼
+Vercel Edge & Rewrites (vercel.json)
+  ├── /((?!api(?:/|$)).*)  ──▶  dist/index.html (Statik SPA & 24 statik SVG ikon)
+  └── /api/(.*)            ──▶  api/index.ts (Vercel Serverless Function, fra1)
+                                    │
+                                    ├── Express 5 App (server/src/app.ts)
+                                    │     ├── Helmet, CORS, Rate Limit, CSRF Origin Guard
+                                    │     ├── Auth (HS256 JWT + HttpOnly Cookie)
+                                    │     └── AppRepository ──▶ PgRepository (pg.Pool, max <= 2)
+                                    │                                 │
+                                    │                                 ▼
+                                    │                  Supabase PostgreSQL (eu-central-1)
+                                    │                  Supavisor Transaction Pooler :6543
+                                    │
+                                    ├── POST /api/decide ──▶ Gemini Decision Model (Backend-only)
+                                    └── POST /api/payment/shopier-webhook ──▶ Shopier OSB (HMAC-SHA256)
+```
+
+---
+
+## 4. Frontend ve Backend Klasör Yapısı
 
 ```text
 bir-kitap-bir-piksel/
+├── api/
+│   └── index.ts                   # Vercel Serverless Function giriş noktası (singleton pg.Pool + Express)
+├── vercel.json                    # Build, install (--include=dev) ve SPA / API rewrite kuralları
 ├── components.json                # 24 onaylı bileşen (Single Source of Truth)
-├── .env.example                   # Ortam değişkeni şablonu
+├── .env.example                   # Ortam değişkeni şablonu (gerçek gizli değer içermez)
 ├── index.html                     # Fraunces, Inter, JetBrains Mono fontları
 ├── src/                           # React + Vite + Tailwind frontend
 │   ├── components/
@@ -42,35 +80,66 @@ bir-kitap-bir-piksel/
 │   ├── services/                  # Typed API istemcisi (credentials: 'include')
 │   ├── styles/                    # Warm Editorial / Notebook CSS
 │   └── types/                     # Backend sözleşmeleriyle birebir API tipleri
-├── server/                        # Node.js + Express + SQLite backend
+├── server/                        # Node.js + Express backend
 │   ├── src/
+│   │   ├── app.ts                 # Express 5 uygulama fabrikası (yerel ve serverless ortak)
+│   │   ├── index.ts               # Yerel geliştirme sunucusu giriş noktası
 │   │   ├── config/                # env.ts, validateProductionReadiness, componentsCatalog.ts
 │   │   ├── controllers/           # auth, decision, canvas, token, payment
-│   │   ├── database/              # schema.sql, db.ts (WAL, FK, BEGIN IMMEDIATE)
+│   │   ├── database/
+│   │   │   ├── pg.ts              # pg.Pool (Supavisor Transaction Mode), withPgTransaction
+│   │   │   ├── schema.pg.sql      # PostgreSQL şeması, trigger, indeks ve RLS kuralları
+│   │   │   ├── seed-components.pg.sql # 24 bileşenli katalog seed SQL'i
+│   │   │   ├── repositories/      # AppRepository arayüzü, PgRepository, SqliteRepository
+│   │   │   ├── db.ts              # Yerel/test SQLite bağlantısı (WAL, FK, BEGIN IMMEDIATE)
+│   │   │   └── schema.sql         # Yerel/test SQLite şeması
 │   │   ├── middleware/            # auth (Bearer + Cookie), csrf (Origin/Referer), error
 │   │   ├── routes/                # Express Router modülleri
 │   │   ├── schemas/               # Zod doğrulama şemaları
-│   │   ├── services/              # auth, decision, canvas, token, payment
+│   │   ├── services/              # auth, decision, canvas, token, payment (async/await)
 │   │   └── utils/                 # password (scrypt), jwt, cookies, shopier, messages
-│   └── tests/                     # Aşama 1–7 otomatik backend testleri
-├── e2e/                           # Playwright gerçek tarayıcı E2E testleri
+│   └── tests/                     # Aşama 1–7 + PostgreSQL birim/entegrasyon testleri
+├── e2e/                           # Playwright gerçek tarayıcı E2E testleri (Masaüstü + Mobil)
 └── scripts/
     ├── test-shopier-webhook.js    # Yerel Shopier OSB test script'i (production'da engelli)
-    └── backup-db.mjs              # Çevrimiçi güvenli SQLite (VACUUM INTO) yedekleme script'i
+    └── backup-db.mjs              # Yerel SQLite (VACUUM INTO) yedekleme script'i
 ```
 
 ---
 
-## 4. Gereksinimler
-- **Node.js `>= 24.0.0`** (yerleşik `node:sqlite` ve TypeScript çalıştırma desteği için)
-- **npm `>= 10`**
+## 5. Supabase PostgreSQL Veritabanı Mimarisi
+
+Production veritabanı Supabase PostgreSQL (`eu-central-1`) üzerinde çalışır:
+
+- **9 Tablo:** `users`, `components`, `canvas_items`, `canvas_cells`, `token_ledger`, `payments`, `canvas_history`, `system_locks`, `payment_audit_logs`.
+- **27 İndeks ve Kısıtlama:** Foreign key ilişkileri, `CHECK (token_balance >= 0)`, tekil `signup_bonus` kısmi benzersiz indeksi, hücre çakışmasını engelleyen `(x, y)` benzersizliği, ödeme idempotency için benzersiz `order_ref` ve `shopier_order_id`, finansal tutarlar için `NUMERIC(12,2)`.
+- **5 Değişmezlik (Immutability) Trigger'ı:**
+  - `components` tablosu (24 sabit bileşen) runtime `INSERT`, `UPDATE`, `DELETE` işlemlerine kapalıdır.
+  - `token_ledger` tablosu append-only olarak `UPDATE` ve `DELETE` işlemlerine kapalıdır.
+- **Row Level Security (RLS):** 9/9 tabloda RLS etkinleştirilmiştir; `anon` ve `authenticated` rollerine doğrudan tablo erişim politikası verilmemiştir. Tüm veritabanı erişimi yalnızca backend sunucusu üzerinden gerçekleşir.
+- **Eş Zamanlılık ve Atomiklik:** Supavisor Transaction Pooler (port `6543`) ile uyumlu isimsiz parametreli sorgular (`$1, $2`), token hareketlerinde `SELECT ... FOR UPDATE`, tuval yerleştirme/overwrite işlemlerinde `pg_advisory_xact_lock` kullanılır.
 
 ---
 
-## 5. Kurulum Adımları
+## 6. Gemini Karar Mekanizması (`POST /api/decide`)
 
+- Gemini API yalnızca backend üzerinden (`server/src/services/decision.service.ts`) çağrılır; API anahtarı frontend bundle'ına kesinlikle taşınmaz.
+- `temperature: 0` ve katı JSON `responseSchema` kullanılır.
+- Dönen JSON, backend'de `DecisionModelOutputSchema` (Zod) ve dondurulmuş `components.json` kataloğu ile doğrulanır.
+- Katalogda olmayan ID, serbest metin veya desteklenmeyen özellik çıktıları reddedilir; kullanıcıya yalnızca statik mesaj şablonları (`server/src/utils/messages.ts`) gösterilir.
+- Model hiçbir zaman kullanıcı adına yerleştirme yapmaz veya token düşmez; kullanıcı her zaman açık onay verir.
+
+---
+
+## 7. Yerel Geliştirme Ortamı Kurulumu
+
+### Gereksinimler
+- **Node.js `>= 24.0.0`**
+- **npm `>= 10`**
+
+### Kurulum Adımları
 ```bash
-# 1. Kök dizinde frontend bağımlılıklarını kurun
+# 1. Kök dizinde bağımlılıkları kurun
 npm install
 
 # 2. Backend bağımlılıklarını kurun
@@ -78,39 +147,13 @@ cd server
 npm install
 cd ..
 
-# 3. Ortam değişkenlerini hazırlayın (.env dosyası .gitignore içindedir)
+# 3. Ortam değişkenleri dosyasını oluşturun (.env dosyası .gitignore içindedir)
 cp .env.example .env
 ```
 
-`.env` dosyasını açıp en azından `JWT_SECRET` (production için en az 32 karakter) değerini girin.
+`.env` dosyasını açarak yerel geliştirme için gerekli değerleri girin (`DATABASE_URL` tanımlıysa PostgreSQL, tanımlı değilse yerel geliştirme/test için SQLite kullanılır).
 
----
-
-## 6. Ortam Değişkenleri (`.env`)
-
-| Değişken | Zorunlu | Varsayılan | Açıklama |
-|---|---|---|---|
-| `NODE_ENV` | Hayır | `development` | `development`, `test` veya `production` |
-| `PORT` | Hayır | `3001` | Backend HTTP portu |
-| `DATABASE_PATH` | Production'da kalıcı yol | `./server/data/bir-kitap-bir-piksel.sqlite` | SQLite veritabanı dosya yolu (`production`'da `:memory:` engellenir) |
-| `CANVAS_COLUMNS` / `CANVAS_ROWS` | Hayır | `100` / `100` | Tuval hücre boyutları |
-| `JWT_SECRET` | **Evet** | — | En az 16 (production'da **32+**) karakter gizli anahtar |
-| `JWT_EXPIRES_IN` | Hayır | `7d` | Oturum ve cookie süresi |
-| `CORS_ORIGIN` | Evet | `http://localhost:5173` | İzin verilen frontend origin'leri (virgülle ayrılabilir) |
-| `SERVE_FRONTEND_DIST` | Hayır | `false` | `true` ise backend tek sunucuda `dist/` klasörünü sunar |
-| `GEMINI_API_KEY` | Canlı `/api/decide` için | — | Google Gemini API anahtarı (asla frontend'e taşınmaz) |
-| `GEMINI_MODEL` | Hayır | `gemini-3.8-flash` | Decision Model sürümü |
-| `GEMINI_TIMEOUT_MS` | Hayır | `10000` | Decision Model zaman aşımı (ms) |
-| `SHOPIER_OSB_USERNAME` | Canlı ödeme için | — | Shopier OSB kullanıcı adı |
-| `SHOPIER_OSB_KEY` | Canlı ödeme için | — | Shopier OSB gizli anahtarı |
-| `SHOPIER_LINK_10/25/50` | Canlı ödeme için | — | Shopier ürün HTTPS bağlantıları |
-| `SHOPIER_PRICE_10/25/50` | Canlı ödeme için | `0` | Shopier panelindeki gerçek paket fiyatları (kuruş hassasiyetinde doğrulanır) |
-| `SHOPIER_CURRENCY` | Hayır | `0` | Beklenen para birimi (`0`=TL/TRY, `1`=USD, `2`=EUR) |
-
----
-
-## 7. Geliştirme Ortamında Başlatma
-
+### Geliştirme Sunucularını Başlatma
 İki ayrı terminalde çalıştırın:
 
 ```bash
@@ -124,75 +167,81 @@ npm run dev
 
 ---
 
-## 8. Testler ve Production Build
+## 8. Gerekli Environment Variable İsimleri
+
+Aşağıda kullanılan ortam değişkenlerinin yalnızca isimleri ve amaçları listelenmiştir. **Gerçek gizli anahtarları, veritabanı şifrelerini veya `.env` dosyasını kesinlikle Git deposuna eklemeyin.**
+
+| Değişken Adı | Kapsam | Zorunluluk | Açıklama |
+|---|---|---|---|
+| `NODE_ENV` | Backend | Production'da zorunlu | `development`, `test` veya `production` |
+| `DATABASE_URL` | Backend | Production'da zorunlu | Supabase PostgreSQL Transaction Pooler (port `6543`) bağlantı URI'si |
+| `PG_POOL_MAX` | Backend | Önerilen | `pg.Pool` maksimum bağlantı sayısı (Vercel Serverless için `1` veya `2`) |
+| `DATABASE_PATH` | Backend | Yalnızca yerel SQLite fallback | Yerel SQLite dosya yolu |
+| `JWT_SECRET` | Backend | **Zorunlu** | HS256 JWT imzalama anahtarı (production'da en az 32 rastgele karakter) |
+| `JWT_EXPIRES_IN` | Backend | Opsiyonel | JWT ve oturum çerezi geçerlilik süresi (varsayılan `7d`) |
+| `CORS_ORIGIN` | Backend | **Zorunlu** | İzin verilen frontend origin adresi (ör. production domain) |
+| `GEMINI_API_KEY` | Backend | Canlı `/api/decide` için | Google AI Studio Gemini API anahtarı |
+| `GEMINI_MODEL` | Backend | Opsiyonel | Decision Model sürümü (production'da `gemini-3.1-flash-lite`) |
+| `GEMINI_TIMEOUT_MS` | Backend | Opsiyonel | Decision Model istek zaman aşımı (ms) |
+| `CANVAS_COLUMNS` | Backend | Opsiyonel | Tuval sütun sayısı (varsayılan `100`) |
+| `CANVAS_ROWS` | Backend | Opsiyonel | Tuval satır sayısı (varsayılan `100`) |
+| `SHOPIER_OSB_USERNAME` | Backend | Canlı ödeme için | Shopier OSB kullanıcı adı |
+| `SHOPIER_OSB_KEY` | Backend | Canlı ödeme için | Shopier OSB gizli anahtarı |
+| `SHOPIER_LINK_10` | Backend | Canlı ödeme için | +10 Token Shopier ürün bağlantısı |
+| `SHOPIER_LINK_25` | Backend | Canlı ödeme için | +25 Token Shopier ürün bağlantısı |
+| `SHOPIER_LINK_50` | Backend | Canlı ödeme için | +50 Token Shopier ürün bağlantısı |
+| `SHOPIER_PRICE_10` | Backend | Canlı ödeme için | +10 Token beklenen fiyat tutarı |
+| `SHOPIER_PRICE_25` | Backend | Canlı ödeme için | +25 Token beklenen fiyat tutarı |
+| `SHOPIER_PRICE_50` | Backend | Canlı ödeme için | +50 Token beklenen fiyat tutarı |
+| `SHOPIER_CURRENCY` | Backend | Opsiyonel | Beklenen Shopier para birimi kodu (`0`=TRY, `1`=USD, `2`=EUR) |
+| `PORT` | Backend | Yalnızca yerel sunucu | Yerel Express dinleme portu (varsayılan `3001`) |
+| `SERVE_FRONTEND_DIST` | Backend | Yalnızca yerel/tek sunucu | `true` ise Express `dist/` klasörünü servis eder |
+| `TEST_DATABASE_URL` | Test | Opsiyonel (izole test DB) | Canlı PostgreSQL entegrasyon/yarış koşulu testleri için ayrı test DB URI'si |
+
+---
+
+## 9. Test Komutları
 
 ```bash
-# Backend tip kontrolü ve tüm testler (Aşama 1–7)
+# Backend TypeScript kontrolü ve otomatik testler
 cd server
 npm run typecheck
 npm test
 
-# Frontend tip kontrolü, Vitest birim/entegrasyon testleri ve production build
+# Frontend TypeScript kontrolü, Vitest testleri ve production build
 cd ..
 npm run typecheck
 npm test
 npm run build
 
-# Playwright gerçek tarayıcı E2E testleri (Masaüstü + Mobil, izole geçici DB)
+# Playwright gerçek tarayıcı E2E testleri (Masaüstü 1280x800 + Mobil 390x844, izole geçici DB)
 npm run test:e2e
 ```
 
----
-
-## 9. Shopier Yapılandırması ve Modern Webhook Geçiş Planı
-
-### Mevcut OSB Yapılandırması
-1. Shopier panelinde +10, +25 ve +50 Token ürünlerini oluşturun; HTTPS linklerini `SHOPIER_LINK_*` ve gerçek TL fiyatlarını `SHOPIER_PRICE_*` değişkenlerine girin.
-2. Shopier Paneli → **Ayarlar → Otomatik Sipariş Bildirimi (OSB)** ekranında bildirim URL'sini `https://<alan-adiniz>/api/payment/shopier-webhook` olarak tanımlayın.
-3. OSB doğrulama akışı:
-   - `HMAC-SHA256(res + SHOPIER_OSB_USERNAME, SHOPIER_OSB_KEY)` sabit zamanlı (`crypto.timingSafeEqual`) doğrulanır.
-   - `NODE_ENV=production` ortamında `istest=1` ve `x-mock-webhook` istekleri kesin olarak reddedilir (`403`).
-   - Gelen `price` ve `currency` değerleri sunucudaki `SHOPIER_PRICE_*` ve `SHOPIER_CURRENCY` ile tam eşleşmelidir.
-   - Aynı `shopier_order_id` tekrar geldiğinde token ikinci kez eklenmez (idempotent `200 success`); aynı `order_ref` farklı bir `shopier_order_id` ile gelirse `409` döner.
-
-### İade ve İptal Politikası
-- Mevcut `token_ledger` tablosu append-only (silinemez/güncellenemez) olarak tasarlanmıştır.
-- Bir ödeme sonradan iade edilirse mevcut kayıt silinmez; ileride eklenecek `refund_adjustment` (negatif tutarlı) ledger kaydı ve yönetici/webhook onayı ile bakiye düzeltmesi yapılmalıdır. İade anında kullanıcının token'ları tuvalde harcanmışsa bakiye eksiye düşürülmez, durum denetim kaydına (`payment_audit_logs`) işlenir.
-
-### Modern Shopier Webhook API Geçiş Planı (`developer.shopier.com/reference/webhooks`)
-Shopier klasik OSB sistemini legacy olarak işaretlemektedir. Mevcut OSB akışı yalnızca `server/src/utils/shopier.ts` ve `PaymentService.processShopierWebhook` içinde izoledir. Modern Webhook API'ye geçiş için:
-1. Yeni endpoint (örn. `POST /api/payment/shopier-webhook-v2`) eklenip Shopier Webhook aboneliğinden dönen imza başlığı (`Shopier-Signature`) ile ham istek gövdesi (`express.raw`) doğrulanır.
-2. `order.created` / `order.refunded` olayları mevcut `payments` ve `token_ledger` transaction katmanına bağlanır; veritabanı şeması ve idempotency kuralları değişmeden korunur.
-3. Geçiş döneminde OSB ve modern webhook paralel doğrulanıp OSB kademeli olarak kapatılır.
+> **Not:** Canlı PostgreSQL entegrasyon ve eş zamanlılık testleri (`TEST_DATABASE_URL`) production veritabanını korumak için yalnızca ayrı bir test veritabanı URI'si verildiğinde çalışır; tanımlı değilse otomatik olarak atlanır.
 
 ---
 
-## 10. Veritabanı Yedekleme, Geri Yükleme ve Migration Stratejisi
+## 10. Vercel Deployment Yapısı
 
-- SQLite veritabanı `WAL` (Write-Ahead Logging) ve `PRAGMA foreign_keys = ON` modunda çalışır.
-- **Çevrimiçi güvenli yedekleme** (sunucu çalışırken bile tutarlı kopya üretir):
-  ```bash
-  node scripts/backup-db.mjs
-  ```
-  Yedekler git-ignored `server/backups/` dizinine zaman damgalı olarak kaydedilir. Production'da günlük `cron` veya systemd timer ile uzak depolamaya (S3/GCS/B2) kopyalanması önerilir.
-- **Geri yükleme:**
-  1. Sunucuyu durdurun.
-  2. Mevcut `.sqlite`, `-wal`, `-shm` dosyalarını güvenli bir yere taşıyın.
-  3. Yedek `.sqlite` dosyasını `DATABASE_PATH` konumuna kopyalayıp sunucuyu başlatın.
-- **Migration Stratejisi:** Şema değişiklikleri geriye dönük uyumlu `ALTER TABLE` veya versiyonlu `schema_migrations` SQL dosyalarıyla uygulanmalıdır; `token_ledger` ve `payments` tablolarında yıkıcı `DROP`/`TRUNCATE` yapılmaz.
+Proje tek bir Vercel projesi altında aynı domain'den sunulur:
 
----
-
-## 11. Önerilen Deployment Mimarisi
-- **Tek Sunucu (VPS / Render / Fly.io + Kalıcı Disk) + Ters Proxy (Caddy veya Nginx):**
-  - `npm run build` ile oluşturulan `dist/` klasörü `SERVE_FRONTEND_DIST=true` ayarıyla doğrudan Express sunucusundan servis edilir (same-origin mimari -> CORS karmaşıklığı ve cross-site cookie sorunları sıfırlanır).
-  - SQLite dosyası kalıcı disk birimine (persistent volume, örn. `/var/lib/bir-kitap-bir-piksel/db.sqlite`) bağlanır.
-  - Caddy veya Nginx + Let's Encrypt ile otomatik HTTPS (TLS) sağlanır; `app.set('trust proxy', 1)` üretimde aktif olduğundan `Secure` çerezler ve rate limiter gerçek istemci IP'siyle çalışır.
+- **Framework:** `vite` | **Node.js Runtime:** `24.x` | **Function Bölgesi:** `fra1` (Supabase `eu-central-1` ile aynı bölge)
+- **`vercel.json` Yapılandırması:**
+  - `installCommand`: `npm install --include=dev` (`NODE_ENV=production` aktifken `tsc` ve `vite` kurulumunu garanti eder)
+  - `buildCommand`: `npm run build` (`dist/` çıktı dizini)
+  - `/api/(.*)` → `/api` (`api/index.ts` Serverless Function; `app.listen()` çağrılmaz, modül seviyesi tekil `pg.Pool` kullanılır)
+  - `/((?!api(?:/|$)).*)` → `/index.html` (React Router SPA yönlendirmesi)
+- **TypeScript ESM Uyumluluğu:** `tsconfig.json` ve `server/tsconfig.json` içerisinde `"rewriteRelativeImportExtensions": true` etkinleştirilmiştir.
+- **Deployment Protection (SSO):** Vercel takım varsayılanı olarak `all_except_custom_domains` SSO koruması etkin olabilir; dış kullanıcıların `*.vercel.app` adresine erişebilmesi için Deployment Protection ayarı manuel olarak kapatılmalı veya özel alan adı (custom domain) bağlanmalıdır.
 
 ---
 
-## 12. Sık Karşılaşılan Hatalar
-- **`JWT_SECRET must be at least 32 characters`:** Production'da güçlü, rastgele bir `JWT_SECRET` tanımlayın.
-- **`503 DECISION_SERVICE_UNAVAILABLE`:** `.env` içinde geçerli `GEMINI_API_KEY` tanımlı değildir veya API zaman aşımına uğramıştır.
-- **`503 PAYMENT_LINK_NOT_CONFIGURED` / `PAYMENT_PRICE_NOT_CONFIGURED`:** İlgili paket için `SHOPIER_LINK_*` veya `SHOPIER_PRICE_*` tanımlı değildir.
-- **Sayfa yenilendiğinde oturum düşüyorsa:** Production ortamında `Secure` çerez yalnızca HTTPS üzerinden gönderilir; yerel HTTP geliştirmede `NODE_ENV=development` kullanın.
+## 11. Henüz Tamamlanmamış Entegrasyonlar ve Sınırlamalar
+
+1. **Shopier Canlı Ödeme (Dış Hesap Bekliyor):** Gerçek Shopier satıcı hesabı, ürün bağlantıları (`SHOPIER_LINK_*`), gerçek paket fiyatları (`SHOPIER_PRICE_*`) ve OSB kimlik bilgileri tanımlanmadığı için ödeme akışı güvenli kapalı moddadır (`available: false`). Ayrıca Shopier klasik OSB'yi legacy olarak işaretlediği için ileride modern Shopier Webhook API'sine geçiş planlanmalıdır.
+2. **Vercel Deployment Protection / SSO (Manuel İşlem):** Projede Vercel SSO koruması açık durumdadır; herkese açık erişim için Vercel Dashboard üzerinden kapatılması veya özel alan adı bağlanması gerekir.
+3. **Canlı Üretimde Yazma Gerektiren Akışlar (Manuel Doğrulama):** Production veritabanını test verisiyle kirletmemek için canlı ortamda kullanıcı kayıt/giriş, `HttpOnly` cookie oturumu ve JWT gerektiren canlı `POST /api/decide` uç noktası çalıştırılmamıştır; bu akışlar yerel testlerde ve Playwright E2E'de doğrulanmıştır.
+4. **İzole PostgreSQL Test Veritabanı:** Ayrı bir `TEST_DATABASE_URL` henüz tanımlanmadığı için 14 canlı PostgreSQL entegrasyon/yarış koşulu testi atlanmıştır (birim testleri ve SQLite tabanlı 71 backend testi geçmektedir).
+5. **Serverless Rate Limiting:** `express-rate-limit` varsayılan bellek içi (in-memory) depolama kullanır; serverless ortamda soğuk başlangıçlar ve farklı instance'lar arasında paylaşılmaz. Yüksek trafikte Redis/Upstash tabanlı dağıtık rate limiting'e geçilmesi önerilir.
+6. **Küçük Teknik Borç:** Runtime loglarında `express-rate-limit` default export deprecation uyarısı görülmektedir (`import { rateLimit }` ile giderilebilir).
