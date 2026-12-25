@@ -1,0 +1,98 @@
+import type { NextFunction, Request, Response } from 'express';
+import type { AuthenticatedRequest } from '../middleware/auth.middleware.ts';
+import {
+  CanvasOverwritePreviewSchema,
+  CanvasOverwriteSchema,
+  CanvasPlaceSchema,
+  PaginationQuerySchema,
+} from '../schemas/canvas.schema.ts';
+import type { CanvasService } from '../services/canvas.service.ts';
+import { AppError } from '../utils/errors.ts';
+import { MESSAGES } from '../utils/messages.ts';
+
+export class CanvasController {
+  private readonly canvasService: CanvasService;
+
+  constructor(canvasService: CanvasService) {
+    this.canvasService = canvasService;
+  }
+
+  public getCanvas = (_req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const result = this.canvasService.getCanvas();
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public place = (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): void => {
+    try {
+      if (!req.user) {
+        throw new AppError(401, 'AUTH_UNAUTHORIZED', MESSAGES.AUTH_UNAUTHORIZED);
+      }
+      const input = CanvasPlaceSchema.parse(req.body);
+      const result = this.canvasService.place(req.user.id, input);
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public previewOverwrite = (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): void => {
+    try {
+      if (!req.user) {
+        throw new AppError(401, 'AUTH_UNAUTHORIZED', MESSAGES.AUTH_UNAUTHORIZED);
+      }
+      const input = CanvasOverwritePreviewSchema.parse(req.body);
+      const result = this.canvasService.previewOverwrite(req.user.id, input);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public overwrite = (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): void => {
+    try {
+      if (!req.user) {
+        throw new AppError(401, 'AUTH_UNAUTHORIZED', MESSAGES.AUTH_UNAUTHORIZED);
+      }
+      const input = CanvasOverwriteSchema.parse(req.body);
+      const result = this.canvasService.overwrite(req.user.id, input);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public getHistory = (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const query = PaginationQuerySchema.parse(req.query);
+      const result = this.canvasService.getHistory(query.page, query.limit);
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  public getStats = (_req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const result = this.canvasService.getStats();
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  };
+}

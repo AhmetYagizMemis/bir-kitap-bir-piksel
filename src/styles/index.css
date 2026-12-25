@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: "Fraunces", Georgia, Cambria, serif;
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-parchment: #F8F5EE;
+  --color-parchment-deep: #EFE9DC;
+  --color-library: #1E4D3B;
+  --color-library-dark: #15382A;
+  --color-ink: #1A2332;
+  --color-ink-muted: #4A5568;
+  --color-terracotta: #C84B31;
+  --color-terracotta-dark: #A63B24;
+  --color-rule: #DCD4C3;
+}
+
+@layer base {
+  html {
+    background-color: #F8F5EE;
+    color: #1A2332;
+    font-family: "Inter", system-ui, -apple-system, sans-serif;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: "Fraunces", Georgia, Cambria, serif;
+  }
+
+  button:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+}
+
+/* Subtle editorial notebook paper grid background */
+.notebook-bg {
+  background-color: #F8F5EE;
+  background-image:
+    linear-gradient(to right, rgba(26, 35, 50, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(26, 35, 50, 0.045) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Crisp 100x100 canvas grid surface */
+.canvas-grid-surface {
+  background-color: #FDFBF7;
+  background-image:
+    linear-gradient(to right, rgba(26, 35, 50, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(26, 35, 50, 0.11) 1px, transparent 1px);
+}

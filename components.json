@@ -1,0 +1,288 @@
+{
+  "version": "1.0.0",
+  "frozen": true,
+  "canvas": {
+    "default_columns": 40,
+    "default_rows": 25
+  },
+  "allowed_colors": [
+    { "id": "green", "label": "Kütüphane Yeşili", "hex": "#1E4D3B" },
+    { "id": "navy", "label": "Mürekkep Laciverti", "hex": "#1A2332" },
+    { "id": "terracotta", "label": "Terracotta", "hex": "#C84B31" },
+    { "id": "ochre", "label": "Hardal Sarısı", "hex": "#C58B2A" },
+    { "id": "blue", "label": "Çivit Mavisi", "hex": "#2C5282" },
+    { "id": "red", "label": "Bordo Kırmızı", "hex": "#9B2C2C" }
+  ],
+  "allowed_badges": [
+    { "id": "classic", "label": "Klasik Eser" },
+    { "id": "science", "label": "Bilim Hikayesi" },
+    { "id": "fable", "label": "Masal & Fabl" },
+    { "id": "poetry", "label": "Şiir" }
+  ],
+  "components": [
+    {
+      "id": "pencil_set",
+      "name": "Kalem & Silgi Seti",
+      "category": "small",
+      "width": 1,
+      "height": 1,
+      "token_cost": 2,
+      "supported_features": ["color"],
+      "default_color": "green",
+      "donation_item": "1 adet kurşun kalem ve silgi kırtasiye seti"
+    },
+    {
+      "id": "notebook",
+      "name": "Kareli/Çizgili Defter",
+      "category": "small",
+      "width": 1,
+      "height": 1,
+      "token_cost": 2,
+      "supported_features": ["color"],
+      "default_color": "navy",
+      "donation_item": "1 adet kareli veya çizgili okul defteri"
+    },
+    {
+      "id": "crayon_box",
+      "name": "Boya Kalemi Seti",
+      "category": "small",
+      "width": 1,
+      "height": 1,
+      "token_cost": 2,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "1 kutu 12'li kuru veya pastel boya kalemi"
+    },
+    {
+      "id": "backpack",
+      "name": "Okul Çantası",
+      "category": "small",
+      "width": 1,
+      "height": 1,
+      "token_cost": 2,
+      "supported_features": ["color"],
+      "default_color": "terracotta",
+      "donation_item": "1 adet dayanıklı öğrenci okul çantası"
+    },
+    {
+      "id": "water_bottle",
+      "name": "Matara/Suluk",
+      "category": "small",
+      "width": 1,
+      "height": 1,
+      "token_cost": 2,
+      "supported_features": ["color"],
+      "default_color": "blue",
+      "donation_item": "1 adet BPA'sız öğrenci matarası"
+    },
+    {
+      "id": "eraser_sharpener",
+      "name": "Açacak & Silgi Paketi",
+      "category": "small",
+      "width": 1,
+      "height": 1,
+      "token_cost": 2,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "1 paket hazneli kalemtıraş ve silgi"
+    },
+    {
+      "id": "story_book",
+      "name": "Hikaye Kitabı",
+      "category": "small",
+      "width": 1,
+      "height": 1,
+      "token_cost": 2,
+      "supported_features": ["badge"],
+      "default_color": null,
+      "donation_item": "1 adet ilkokul/ortaokul düzeyinde hikaye kitabı"
+    },
+    {
+      "id": "dictionary",
+      "name": "Sözlük",
+      "category": "small",
+      "width": 1,
+      "height": 1,
+      "token_cost": 2,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "1 adet Türkçe okul sözlüğü ve yazım kılavuzu"
+    },
+    {
+      "id": "comic_atlas",
+      "name": "Çocuk Bilim Dergisi",
+      "category": "small",
+      "width": 1,
+      "height": 1,
+      "token_cost": 2,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "1 sayı çocuk bilim ve keşif dergisi"
+    },
+    {
+      "id": "book_stack",
+      "name": "5'li Kitap Seti",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 5,
+      "supported_features": ["color"],
+      "default_color": "green",
+      "donation_item": "5 kitaplık seçilmiş kütüphane okuma seti"
+    },
+    {
+      "id": "encyclopedia",
+      "name": "Ansiklopedi Serisi",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 5,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Resimli çocuk ansiklopedi başvuru serisi"
+    },
+    {
+      "id": "microscope",
+      "name": "Mikroskop / Fen Seti",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 7,
+      "supported_features": ["color"],
+      "default_color": "green",
+      "donation_item": "Öğrenci mikroskobu ve temel fen gözlem seti"
+    },
+    {
+      "id": "globe",
+      "name": "Dünya Küresi",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 7,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Siyasi ve fiziki eğitim dünya küresi"
+    },
+    {
+      "id": "math_kit",
+      "name": "Pergel & Cetvel Seti",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 7,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Sınıf içi geometri, pergel ve cetvel seti"
+    },
+    {
+      "id": "chemistry_flask",
+      "name": "Deney Tüpü Seti",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 7,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Güvenli fen laboratuvarı deney tüpü ve beher seti"
+    },
+    {
+      "id": "solar_system",
+      "name": "Güneş Sistemi Maketi",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 7,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Üç boyutlu güneş sistemi eğitim maketi"
+    },
+    {
+      "id": "robot_kit",
+      "name": "Kodlama & Robotik Seti",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 7,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Başlangıç düzeyi algoritma ve robotik eğitim seti"
+    },
+    {
+      "id": "paint_palette",
+      "name": "Sulu Boya & Palet",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 7,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Sulu boya, fırça ve resim paleti sanat seti"
+    },
+    {
+      "id": "recorder_flute",
+      "name": "Blok Flüt",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 7,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Müzik dersi için eğitim blok flüt seti"
+    },
+    {
+      "id": "sports_ball",
+      "name": "Spor Topu",
+      "category": "medium",
+      "width": 2,
+      "height": 2,
+      "token_cost": 7,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Okul bahçesi için dayanıklı voleybol/basketbol topu"
+    },
+    {
+      "id": "study_desk",
+      "name": "Çalışma Masası & Sandalye",
+      "category": "large",
+      "width": 3,
+      "height": 3,
+      "token_cost": 15,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Kütüphane için ahşap çalışma masası ve sandalyesi"
+    },
+    {
+      "id": "smart_board",
+      "name": "Sınıf Yazı Tahtası",
+      "category": "large",
+      "width": 3,
+      "height": 3,
+      "token_cost": 15,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Manyetik sınıf yazı tahtası ve kalem seti"
+    },
+    {
+      "id": "bookshelf",
+      "name": "Dolu Kitaplık",
+      "category": "large",
+      "width": 3,
+      "height": 3,
+      "token_cost": 20,
+      "supported_features": ["color"],
+      "default_color": "green",
+      "donation_item": "Çok raflı ahşap kütüphane kitaplığı ve temel kitap seçkisi"
+    },
+    {
+      "id": "reading_corner",
+      "name": "Okuma Köşesi Seti",
+      "category": "large",
+      "width": 3,
+      "height": 3,
+      "token_cost": 20,
+      "supported_features": [],
+      "default_color": null,
+      "donation_item": "Minderli, raflı ve aydınlatmalı köy okulu okuma köşesi"
+    }
+  ]
+}
